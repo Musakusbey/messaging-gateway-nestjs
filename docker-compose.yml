@@ -1,0 +1,57 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: messaging-postgres
+    environment:
+      POSTGRES_USER: messaging_user
+      POSTGRES_PASSWORD: messaging_pass
+      POSTGRES_DB: messaging_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U messaging_user"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  mock-meta-provider:
+    build:
+      context: ./meta-mock-provider-main/mock-meta-provider
+      dockerfile: Dockerfile
+    container_name: mock-meta-provider
+    ports:
+      - "4000:4000"
+    environment:
+      PORT: 4000
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:4000/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  api:
+    build:
+      context: ./messaging-gateway/api
+      dockerfile: Dockerfile
+    container_name: messaging-gateway-api
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgresql://messaging_user:messaging_pass@postgres:5432/messaging_db
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  postgres_data:
+
